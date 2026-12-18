@@ -55,9 +55,14 @@ body.my-turn .banner::before{content:"▼ "}body.my-turn .banner::after{content:
 .me{padding:8px 8px 10px}
 .hand{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;padding:10px 6px;border-radius:16px;transition:box-shadow .3s}
 body.my-turn .hand{box-shadow:0 0 0 2px #4ade80,0 0 28px #4ade8088 inset,0 0 24px #4ade8066}
-.card{width:clamp(44px,9.5vw,64px);aspect-ratio:5/7;background:#fffdf7;color:#111;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 2px;font:700 clamp(15px,3.6vw,22px)/1 Georgia,serif;border:1px solid #0003;box-shadow:0 2px 5px #0006;user-select:none;cursor:pointer;transition:transform .15s;animation:deal .35s both}
+.card{position:relative;width:clamp(44px,9.5vw,64px);aspect-ratio:5/7;background:#fffdf7;color:#111;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 2px;font:700 clamp(15px,3.6vw,22px)/1 Georgia,serif;border:1px solid #0003;box-shadow:0 2px 5px #0006;user-select:none;cursor:pointer;transition:transform .15s;animation:deal .35s both}
 .card.red{color:var(--red)}.card .s{font-size:1.5em}
 .card.sel{transform:translateY(-14px);outline:3px solid var(--gold)}
+.card.wild{box-shadow:0 0 0 2px var(--gold),0 2px 5px #0006}
+.card.wild::after{content:'★';position:absolute;top:1px;right:3px;font-size:10px;color:#b7791f}
+.viraBox{width:62px;height:44px;position:relative;margin:2px 0}
+.viraBox .card{position:absolute;left:9px;top:-9px;width:44px;font-size:14px;transform:rotate(90deg);animation:none;cursor:default}
+.viraLbl{font-size:12px;color:var(--gold)}
 .card.new{outline:2px dashed #4ade80}
 .card.ro{cursor:default}
 @keyframes deal{from{transform:translateY(-60px) scale(.6);opacity:0}}
@@ -106,7 +111,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1p
   <div class="felt">
     <div class="opp t" id="oT"></div><div class="opp l" id="oL"></div><div class="opp r" id="oR"></div>
     <div class="mid">
-      <div class="pile"><div class="back" style="width:52px;height:72px"></div><span id="dk"></span><button id="bDeck">Comprar do monte</button></div>
+      <div class="pile"><div class="back" style="width:52px;height:72px"></div><div class="viraBox" id="vira"></div><span class="viraLbl" id="viraLbl"></span><span id="dk"></span><button id="bDeck">Comprar do monte</button></div>
       <div class="pile"><div id="top"></div><span id="dc"></span><button id="bDisc">Comprar do descarte</button></div>
     </div>
     <div class="log" id="log"></div>
@@ -144,7 +149,7 @@ function connect(){
     else if(m.t==='resume_fail'){saved=null;sessionStorage.removeItem('cacheta');S=null;render()}};
 }
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
-function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
+function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+(S&&S.wild&&c.r===S.wild?'wild ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
 
 function render(){
   const mine=!!S&&S.phase==='playing'&&S.turn===S.you;
@@ -183,6 +188,8 @@ function table(){
   $('#info').textContent=`Rodada ${S.round} · ${S.dir===1?'horário':'anti-horário'}`;
   $('#dk').textContent=S.deck+' no monte';$('#dc').textContent=S.dcount+' no descarte';
   const top=$('#top');top.replaceChildren();if(S.top)top.append(cardEl(S.top,'ro'));
+  const vb=$('#vira');vb.replaceChildren();if(S.vira)vb.append(cardEl(S.vira,'ro'));
+  $('#viraLbl').textContent=S.wild?'Curinga: '+RK(S.wild)+' ★':'';
   $('#bDeck').disabled=!(mine&&S.tphase==='draw');$('#bDisc').disabled=!(mine&&S.tphase==='draw'&&S.top);
   $('#log').textContent=S.log.slice(-3).join('\n');$('#log').style.whiteSpace='pre-line';
   // ordem local da mão
