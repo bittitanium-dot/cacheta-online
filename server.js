@@ -1,7 +1,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const Database = require('better-sqlite3');
+const { DatabaseSync } = require('node:sqlite'); // banco embutido no Node (não precisa compilar)
 
 /* ---------- Configuração das regras (ajuste para outra variante) ---------- */
 const CFG = {
@@ -17,7 +17,7 @@ const CFG = {
 };
 
 /* ---------- Banco de dados ---------- */
-const db = new Database(process.env.DB_FILE || path.join(__dirname, 'cacheta.db'));
+const db = new DatabaseSync(process.env.DB_FILE || path.join(__dirname, 'cacheta.db'));
 db.exec(`CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, created INTEGER);
 CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, round INTEGER, winner TEXT, scores TEXT, ts INTEGER);`);
 const insRoom = db.prepare('INSERT OR IGNORE INTO rooms(code,created) VALUES(?,?)');
