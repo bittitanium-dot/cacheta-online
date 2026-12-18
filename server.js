@@ -104,11 +104,12 @@ function broadcast(room) {
 function startRound(room) {
   room.round++; room.phase = 'playing'; room.result = null;
   room.deck = newDeck(); room.discard = [];
-  room.players.forEach(p => { p.hand = room.deck.splice(0, CFG.handSize); p.ready = true; });
+  room.players.forEach(p => { if (!p) return; p.hand = room.deck.splice(0, CFG.handSize); p.ready = true; });
   room.vira = CFG.wild ? room.deck.pop() : null; // carta virada: define o curinga
   room.wildRank = room.vira ? (room.vira.r - 1 + CFG.wildOffset) % 13 + 1 : null;
   room.discard.push(room.deck.pop());
-  room.turn = (room.round - 1) % CFG.seats; room.tphase = 'draw';
+  const act = room.players.map((p, i) => p ? i : -1).filter(i => i >= 0); // lugares ocupados
+  room.turn = act[(room.round - 1) % act.length]; room.tphase = 'draw';
   log(room, `Rodada ${room.round} iniciada. Vez de ${room.players[room.turn].name}.`);
 }
 function drawCard(room, i, from) {
@@ -131,7 +132,8 @@ function discardCard(room, i, id) {
   if (k < 0) return 'Carta inválida.';
   room.discard.push(p.hand.splice(k, 1)[0]);
   log(room, `${p.name} descartou.`);
-  room.turn = (room.turn + room.dir + CFG.seats) % CFG.seats; room.tphase = 'draw';
+  do { room.turn = (room.turn + room.dir + CFG.seats) % CFG.seats; } while (!room.players[room.turn]); // pula lugares vazios
+  room.tphase = 'draw';
   schedule(room);
 }
 function bate(room, i, id) {
@@ -142,11 +144,11 @@ function bate(room, i, id) {
   const melds = partition(p.hand, room.wildRank);
   room.phase = 'roundEnd'; clearTimeout(room.timer);
   p.wins++; p.points += CFG.winPoints;
-  room.players.forEach((q, j) => { if (j !== i) q.points -= CFG.lossPenalty; });
-  room.result = { winner: i, melds, discarded: out, hands: room.players.map(q => q.hand), delta: room.players.map((q, j) => j === i ? CFG.winPoints : -CFG.lossPenalty) };
+  room.players.forEach((q, j) => { if (q && j !== i) q.points -= CFG.lossPenalty; });
+  room.result = { winner: i, melds, discarded: out, hands: room.players.map(q => q ? q.hand : null), delta: room.players.map((q, j) => !q ? null : j === i ? CFG.winPoints : -CFG.lossPenalty) };
   room.history.push({ round: room.round, winner: p.name });
   log(room, `${p.name} bateu!`);
-  insRes.run(room.code, room.round, p.name, JSON.stringify(room.players.map(q => ({ name: q.name, wins: q.wins, points: q.points }))), Date.now());
+  insRes.run(room.code, room.round, p.name, JSON.stringify(room.players.filter(Boolean).map(q => ({ name: q.name, wins: q.wins, points: q.points }))), Date.now());
 }
 // Jogada automática para quem está desconectado na vez
 function schedule(room) {
@@ -199,8 +201,9 @@ function handle(ws, m) {
     case 'start': {
       if (seat !== room.host) return err('Somente o anfitrião inicia.');
       if (!['lobby', 'roundEnd'].includes(room.phase)) return;
-      if (room.players.some(p => !p)) return err('Aguardando os 4 jogadores.');
-      if (room.phase === 'lobby' && room.players.some((p, i) => i !== room.host && !p.ready)) return err('Nem todos estão prontos.');
+      if (room.players.filter(Boolean).length < 2) return err('Precisa de pelo menos 2 jogadores.');
+      if (room.players.some(p => p && !p.connected)) return err('Há jogador desconectado.');
+      if (room.phase === 'lobby' && room.players.some((p, i) => p && i !== room.host && !p.ready)) return err('Nem todos estão prontos.');
       startRound(room); schedule(room); break;
     }
     case 'draw': if (!myTurn || room.tphase !== 'draw') return err('Não é a sua vez de comprar.'); e = drawCard(room, seat, m.from === 'discard' ? 'discard' : 'deck'); break;
