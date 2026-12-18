@@ -1,0 +1,9 @@
+{
+  "name": "cacheta-online",
+  "version": "1.0.0",
+  "description": "Cacheta multiplayer em tempo real (4 jogadores)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "better-sqlite3": "^11.0.0", "ws": "^8.18.0" }
+}
