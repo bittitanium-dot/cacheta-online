@@ -1,236 +1,258 @@
-'use strict';
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
-const { WebSocketServer } = require('ws');
-const { DatabaseSync } = require('node:sqlite'); // banco embutido no Node (não precisa compilar)
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CACHETA ONLINE</title>
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--ink:#eef1f5;--mute:#8b95a5;--felt:#14532d;--felt2:#0c3a1f;--go:#16a34a;--gold:#e5b84b;--red:#c8323c}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow-x:hidden}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;transition:background .4s}
+body.my-turn{background:#0b4a22}
+h1,h2,.brand{font-family:Georgia,'Times New Roman',serif}
+button{font:inherit;color:inherit;border:0;border-radius:12px;padding:14px 18px;background:var(--line);cursor:pointer;min-height:48px;font-weight:600}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.pri{background:var(--go);color:#fff}
+button.gold{background:var(--gold);color:#1b1500}
+input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:#0b0e13;color:var(--ink);min-height:48px}
+.screen{display:none;min-height:100%;padding:16px}
+.screen.on{display:flex;flex-direction:column}
+.center{max-width:420px;margin:auto;width:100%;display:flex;flex-direction:column;gap:12px}
+.brand{font-size:clamp(34px,9vw,54px);text-align:center;letter-spacing:.02em;line-height:1}
+.brand span{color:var(--gold)}
+.sub{color:var(--mute);text-align:center;margin-bottom:8px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.code{font:700 40px/1 Georgia,serif;letter-spacing:.2em;text-align:center;padding:10px;background:#0b0e13;border:1px dashed var(--gold);border-radius:14px}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;min-height:78px}
+.seat.empty{color:var(--mute);border-style:dashed}
+.tag{font-size:13px;color:var(--mute)}.tag.ok{color:#4ade80}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4ade80;margin-right:6px}.dot.off{background:var(--red)}
+/* mesa */
+#table{padding:0;height:100dvh;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;gap:8px}
+.top .brand{font-size:20px;text-align:left}
+.top button{min-height:40px;padding:8px 12px}
+.banner{display:none;text-align:center;font:700 clamp(22px,6vw,36px)/1.1 Georgia,serif;padding:10px;color:#fff;animation:pulse 1.2s infinite}
+body.my-turn .banner{display:block}
+body.my-turn .banner::before{content:"▼ "}body.my-turn .banner::after{content:" ▼"}
+@keyframes pulse{50%{transform:scale(1.04);text-shadow:0 0 18px #4ade80}}
+.felt{flex:1;margin:0 8px;border-radius:26px;background:radial-gradient(ellipse at center,var(--felt) 0%,var(--felt2) 100%);border:6px solid #3b2a18;position:relative;display:grid;grid-template:"x t x" auto "l c r" 1fr / minmax(70px,1fr) 2fr minmax(70px,1fr);padding:8px;min-height:0}
+.opp{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:center;font-size:13px;text-align:center}
+.opp.t{grid-area:t}.opp.l{grid-area:l}.opp.r{grid-area:r}
+.opp .nm{padding:3px 10px;border-radius:99px;background:#0006;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opp.turn .nm{background:var(--gold);color:#1b1500;font-weight:700}
+.backs{display:flex;max-width:100%}
+.back{width:22px;height:32px;margin-right:-14px;border-radius:4px;background:repeating-linear-gradient(45deg,#7f1d1d,#7f1d1d 3px,#991b1b 3px,#991b1b 6px);border:1px solid #fff8}
+.opp.l .backs,.opp.r .backs{flex-wrap:wrap;justify-content:center;width:46px}
+.mid{grid-area:c;display:flex;gap:18px;align-items:center;justify-content:center;flex-wrap:wrap}
+.pile{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:#d1fae5}
+.pile .card,.pile .back{margin:0}
+.pile button{min-height:40px;padding:6px 12px;background:#0007}
+.pile button:not(:disabled){background:var(--go);color:#fff}
+.log{position:absolute;left:10px;bottom:6px;font-size:11px;color:#bbf7d0cc;max-width:55%;pointer-events:none}
+.me{padding:8px 8px 10px}
+.hand{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;padding:10px 6px;border-radius:16px;transition:box-shadow .3s}
+body.my-turn .hand{box-shadow:0 0 0 2px #4ade80,0 0 28px #4ade8088 inset,0 0 24px #4ade8066}
+.card{position:relative;width:clamp(44px,9.5vw,64px);aspect-ratio:5/7;background:#fffdf7;color:#111;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 2px;font:700 clamp(15px,3.6vw,22px)/1 Georgia,serif;border:1px solid #0003;box-shadow:0 2px 5px #0006;user-select:none;cursor:pointer;transition:transform .15s;animation:deal .35s both}
+.card.red{color:var(--red)}.card .s{font-size:1.5em}
+.card.sel{transform:translateY(-14px);outline:3px solid var(--gold)}
+.card.wild{box-shadow:0 0 0 2px var(--gold),0 0 10px 2px #e5b84bcc}
+.card.wild::after{content:'★';position:absolute;top:1px;right:3px;font-size:10px;color:#b7791f}
+.viraBox{margin:4px 0}
+.viraBox .card{width:46px;font-size:14px;cursor:default;box-shadow:0 0 0 2px var(--gold),0 0 14px 3px #e5b84bcc;animation:shine 1.8s ease-in-out infinite alternate}
+@keyframes shine{to{box-shadow:0 0 0 2px #fff1a8,0 0 24px 7px #ffd86be6}}
+.viraLbl{font-size:12px;color:var(--gold)}
+.card.new{outline:2px dashed #4ade80}
+.card.ro{cursor:default}
+@keyframes deal{from{transform:translateY(-60px) scale(.6);opacity:0}}
+.acts{display:flex;gap:8px;margin-top:8px}.acts>*{flex:1}
+.status{text-align:center;font-size:14px;color:var(--mute);min-height:20px;margin-top:6px}
+.overlay{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:14px;z-index:5}
+.overlay.on{display:flex}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;width:100%;max-width:560px;max-height:90dvh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+.mini{display:flex;gap:3px;flex-wrap:wrap}.mini .card{width:34px;font-size:13px;animation:none;cursor:default}
+.msgs{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:140px;max-height:38dvh;font-size:14px}
+.msgs b{color:var(--gold)}
+.quick{display:flex;flex-wrap:wrap;gap:6px}.quick button{min-height:36px;padding:6px 10px;font-size:14px}
+#conn{position:fixed;top:0;left:0;right:0;background:var(--red);text-align:center;padding:6px;z-index:9;font-size:14px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000d;padding:10px 16px;border-radius:12px;z-index:9;display:none;max-width:90vw}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="conn" hidden>Reconectando…</div><div id="toast"></div>
 
-/* ---------- Configuração das regras (ajuste para outra variante) ---------- */
-const CFG = {
-  handSize: 9,      // cartas por jogador
-  melds: 3,         // jogos necessários para bater
-  meldSize: 3,      // cartas por jogo
-  decks: 1,         // baralhos usados
-  winPoints: 10,    // pontos do vencedor da rodada
-  lossPenalty: 0,   // pontos descontados de quem perdeu
-  defaultDir: -1,   // -1 anti-horário, 1 horário
-  wild: true,       // usa carta curinga
-  wildOffset: 1,    // curinga = carta virada + 1 (K -> A). Use 0 para o mesmo valor da virada
-  seats: 4,
-  autoPlayMs: 15000 // jogada automática se quem está na vez está desconectado
-};
+<section class="screen on" id="home"><div class="center">
+  <h1 class="brand">CACHETA<br><span>ONLINE</span></h1>
+  <p class="sub">Quatro amigos, uma mesa, cada um no seu celular.</p>
+  <input id="name" maxlength="14" placeholder="Seu apelido" autocomplete="nickname">
+  <button class="pri" id="bCreate">CRIAR SALA</button>
+  <input id="code" maxlength="5" placeholder="Código da sala" autocapitalize="characters" style="text-transform:uppercase;text-align:center;letter-spacing:.2em">
+  <button class="gold" id="bJoin">ENTRAR EM UMA SALA</button>
+</div></section>
 
-/* ---------- Banco de dados ---------- */
-const db = new DatabaseSync(process.env.DB_FILE || path.join(__dirname, 'cacheta.db'));
-db.exec(`CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, created INTEGER);
-CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, round INTEGER, winner TEXT, scores TEXT, ts INTEGER);`);
-const insRoom = db.prepare('INSERT OR IGNORE INTO rooms(code,created) VALUES(?,?)');
-const insRes = db.prepare('INSERT INTO results(code,round,winner,scores,ts) VALUES(?,?,?,?,?)');
+<section class="screen" id="lobby"><div class="center">
+  <h2 style="text-align:center">Sala de espera</h2>
+  <div class="code" id="lcode"></div>
+  <button id="bCopy">Copiar código</button>
+  <div class="seats" id="seats"></div>
+  <p class="sub" id="lhint"></p>
+  <div class="row" id="dirRow"><button id="dCCW">↺ Anti-horário</button><button id="dCW">↻ Horário</button></div>
+  <button class="pri" id="bReady">ESTOU PRONTO</button>
+  <button class="pri" id="bStart">INICIAR PARTIDA</button>
+  <button id="bLeave">Sair da sala</button>
+</div></section>
 
-/* ---------- Regras ---------- */
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-function newDeck() {
-  const d = []; let id = 0;
-  for (let k = 0; k < CFG.decks; k++) for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) d.push({ id: id++, r, s });
-  return shuffle(d);
-}
-const seq = a => a.every((v, i) => i === 0 || v === a[i - 1] + 1);
-const isWild = (c, wr) => CFG.wild && wr != null && c.r === wr;
-// Jogo válido: trinca (mesmo valor, naipes diferentes) ou sequência (mesmo naipe).
-// Curingas substituem qualquer carta, mas cada jogo precisa de ao menos 1 carta natural.
-function isMeld(c, wr) {
-  if (c.length < 3) return false;
-  const nat = c.filter(x => !isWild(x, wr));
-  if (!nat.length) return false;
-  if (nat.every(x => x.r === nat[0].r) && new Set(nat.map(x => x.s)).size === nat.length) return true; // trinca
-  if (!nat.every(x => x.s === nat[0].s)) return false;                                                // sequência
-  const run = ranks => { const r = ranks.slice().sort((a, b) => a - b);
-    return new Set(r).size === r.length && r[r.length - 1] - r[0] + 1 <= c.length; };
-  return run(nat.map(x => x.r)) || run(nat.map(x => x.r === 1 ? 14 : x.r)); // Ás vale 1 ou depois do K
-}
-function combos(a, k, s = 0, cur = [], out = []) {
-  if (cur.length === k) { out.push(cur.slice()); return out; }
-  for (let i = s; i < a.length; i++) { cur.push(a[i]); combos(a, k, i + 1, cur, out); cur.pop(); }
-  return out;
-}
-function partition(cs, wr) {
-  if (!cs.length) return [];
-  const [f, ...rest] = cs;
-  for (const cb of combos(rest, CFG.meldSize - 1)) {
-    const m = [f, ...cb];
-    if (isMeld(m, wr)) { const p = partition(rest.filter(x => !cb.includes(x)), wr); if (p) return [m, ...p]; }
-  }
-  return null;
-}
-// Com handSize+1 cartas: quais descartes permitem bater?
-function canBate(hand, wr) {
-  if (hand.length !== CFG.handSize + 1) return [];
-  return hand.filter(c => partition(hand.filter(x => x !== c), wr)).map(c => c.id);
-}
+<section class="screen" id="table">
+  <div class="top"><span class="brand">CACHETA</span><span id="info" class="tag"></span>
+    <span class="row"><button id="bScore">Placar</button><button id="bChat">Chat</button></span></div>
+  <div class="banner">SUA VEZ DE JOGAR!</div>
+  <div class="felt">
+    <div class="opp t" id="oT"></div><div class="opp l" id="oL"></div><div class="opp r" id="oR"></div>
+    <div class="mid">
+      <div class="pile"><div class="back" style="width:52px;height:72px"></div><div class="viraBox" id="vira"></div><span class="viraLbl" id="viraLbl"></span><span id="dk"></span><button id="bDeck">Comprar do monte</button></div>
+      <div class="pile"><div id="top"></div><span id="dc"></span><button id="bDisc">Comprar do descarte</button></div>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+  <div class="me">
+    <div class="hand" id="hand"></div>
+    <div class="status" id="status"></div>
+    <div class="acts"><button id="bSort">Ordenar</button><button class="pri" id="bDrop">DESCARTAR</button><button class="gold" id="bBate">BATER!</button></div>
+  </div>
+</section>
 
-/* ---------- Salas ---------- */
-const rooms = new Map();
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function newCode() {
-  let c; do { c = Array.from({ length: 5 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join(''); } while (rooms.has(c));
-  return c;
-}
-function mkRoom() {
-  const code = newCode();
-  const room = { code, phase: 'lobby', players: Array(CFG.seats).fill(null), host: 0, deck: [], discard: [], turn: 0, tphase: 'draw',
-    dir: CFG.defaultDir, round: 0, vira: null, wildRank: null, log: [], chat: [], result: null, history: [], timer: null };
-  rooms.set(code, room); insRoom.run(code, Date.now());
-  return room;
-}
-const mkPlayer = (name, ws) => ({ name, token: crypto.randomBytes(16).toString('hex'), ws, connected: true, ready: false, hand: [], wins: 0, points: 0 });
-const log = (room, t) => { room.log.push(t); if (room.log.length > 30) room.log.shift(); };
-const cleanName = n => String(n || '').replace(/[<>]/g, '').trim().slice(0, 14);
+<div class="overlay" id="oRes"><div class="sheet" id="res"></div></div>
+<div class="overlay" id="oScore"><div class="sheet"><h2>Placar geral</h2><div id="score"></div><button id="xScore">Fechar</button></div></div>
+<div class="overlay" id="oChat"><div class="sheet"><h2>Chat</h2><div class="msgs" id="msgs"></div>
+  <div class="quick" id="quick"></div>
+  <div class="row"><input id="ci" maxlength="200" placeholder="Mensagem"><button id="cs" style="flex:0 0 auto">Enviar</button></div>
+  <button id="xChat">Fechar</button></div></div>
 
-function view(room, i) {
-  const me = room.players[i];
-  return {
-    code: room.code, phase: room.phase, host: room.host, you: i, turn: room.turn, tphase: room.tphase, dir: room.dir, round: room.round,
-    deck: room.deck.length, top: room.discard.at(-1) || null, dcount: room.discard.length,
-    players: room.players.map(p => p && { name: p.name, connected: p.connected, ready: p.ready, count: p.hand.length, wins: p.wins, points: p.points }),
-    hand: me.hand, // cada jogador recebe somente a própria mão
-    canBate: room.phase === 'playing' && room.turn === i && room.tphase === 'discard' ? canBate(me.hand, room.wildRank) : [],
-    vira: room.vira, wild: room.wildRank,
-    log: room.log.slice(-8), chat: room.chat.slice(-40), history: room.history.slice(-10),
-    result: room.phase === 'roundEnd' ? room.result : null
-  };
-}
-function broadcast(room) {
-  room.players.forEach((p, i) => { if (p && p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'state', s: view(room, i) })); });
-}
+<script>
+const $=s=>document.querySelector(s);
+const RK=r=>({1:'A',11:'J',12:'Q',13:'K'}[r]||r), SU=['♠','♥','♦','♣'];
+let ws,S=null,order=[],sel=null,newId=null,saved=JSON.parse(sessionStorage.getItem('cacheta')||'null'),prevTurn=false;
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.k);toast.k=setTimeout(()=>t.style.display='none',2500)}
 
-function startRound(room) {
-  room.round++; room.phase = 'playing'; room.result = null;
-  room.deck = newDeck(); room.discard = [];
-  room.players.forEach(p => { if (!p) return; p.hand = room.deck.splice(0, CFG.handSize); p.ready = true; });
-  room.vira = CFG.wild ? room.deck.pop() : null; // carta virada: define o curinga
-  room.wildRank = room.vira ? (room.vira.r - 1 + CFG.wildOffset) % 13 + 1 : null;
-  room.discard.push(room.deck.pop());
-  const act = room.players.map((p, i) => p ? i : -1).filter(i => i >= 0); // lugares ocupados
-  room.turn = act[(room.round - 1) % act.length]; room.tphase = 'draw';
-  log(room, `Rodada ${room.round} iniciada. Vez de ${room.players[room.turn].name}.`);
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{$('#conn').hidden=true;if(saved)send({t:'resume',code:saved.code,token:saved.token})};
+  ws.onclose=()=>{$('#conn').hidden=false;setTimeout(connect,1500)};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.t==='joined'){saved={code:m.code,token:m.token};sessionStorage.setItem('cacheta',JSON.stringify(saved))}
+    else if(m.t==='state'){S=m.s;render()}
+    else if(m.t==='err')toast(m.m)
+    else if(m.t==='resume_fail'){saved=null;sessionStorage.removeItem('cacheta');S=null;render()}};
 }
-function drawCard(room, i, from) {
-  const p = room.players[i];
-  if (from === 'discard') {
-    if (!room.discard.length) return 'Descarte vazio.';
-    p.hand.push(room.discard.pop());
-  } else {
-    if (!room.deck.length) { // reembaralha o descarte, mantendo a carta de cima
-      const top = room.discard.pop(); room.deck = shuffle(room.discard); room.discard = top ? [top] : [];
-      if (!room.deck.length) return 'Monte vazio.';
-    }
-    p.hand.push(room.deck.pop());
-  }
-  room.tphase = 'discard';
-  log(room, `${p.name} comprou do ${from === 'discard' ? 'descarte' : 'monte'}.`);
-}
-function discardCard(room, i, id) {
-  const p = room.players[i], k = p.hand.findIndex(c => c.id === id);
-  if (k < 0) return 'Carta inválida.';
-  room.discard.push(p.hand.splice(k, 1)[0]);
-  log(room, `${p.name} descartou.`);
-  do { room.turn = (room.turn + room.dir + CFG.seats) % CFG.seats; } while (!room.players[room.turn]); // pula lugares vazios
-  room.tphase = 'draw';
-  schedule(room);
-}
-function bate(room, i, id) {
-  const p = room.players[i];
-  if (!canBate(p.hand, room.wildRank).includes(id)) return 'Você ainda não tem os jogos necessários.';
-  const k = p.hand.findIndex(c => c.id === id);
-  const out = p.hand.splice(k, 1)[0];
-  const melds = partition(p.hand, room.wildRank);
-  room.phase = 'roundEnd'; clearTimeout(room.timer);
-  p.wins++; p.points += CFG.winPoints;
-  room.players.forEach((q, j) => { if (q && j !== i) q.points -= CFG.lossPenalty; });
-  room.result = { winner: i, melds, discarded: out, hands: room.players.map(q => q ? q.hand : null), delta: room.players.map((q, j) => !q ? null : j === i ? CFG.winPoints : -CFG.lossPenalty) };
-  room.history.push({ round: room.round, winner: p.name });
-  log(room, `${p.name} bateu!`);
-  insRes.run(room.code, room.round, p.name, JSON.stringify(room.players.filter(Boolean).map(q => ({ name: q.name, wins: q.wins, points: q.points }))), Date.now());
-}
-// Jogada automática para quem está desconectado na vez
-function schedule(room) {
-  clearTimeout(room.timer);
-  const p = room.players[room.turn];
-  if (room.phase !== 'playing' || !p || p.connected) return;
-  room.timer = setTimeout(() => {
-    const q = room.players[room.turn];
-    if (room.phase !== 'playing' || q.connected) return;
-    if (room.tphase === 'draw') drawCard(room, room.turn, 'deck');
-    const win = canBate(q.hand, room.wildRank);
-    if (win.length) bate(room, room.turn, win[0]); else discardCard(room, room.turn, q.hand.at(-1).id);
-    broadcast(room); schedule(room);
-  }, CFG.autoPlayMs);
-}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+(S&&S.wild&&c.r===S.wild?'wild ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
 
-/* ---------- Mensagens do cliente ---------- */
-function handle(ws, m) {
-  const err = t => ws.send(JSON.stringify({ t: 'err', m: t }));
-  if (m.t === 'create' || m.t === 'join') {
-    const name = cleanName(m.name); if (!name) return err('Escolha um apelido.');
-    let room;
-    if (m.t === 'create') room = mkRoom();
-    else { room = rooms.get(String(m.code || '').toUpperCase().trim()); if (!room) return err('Sala não encontrada.'); }
-    if (room.phase !== 'lobby') return err('A partida desta sala já começou.');
-    const seat = room.players.findIndex(p => !p); if (seat < 0) return err('Sala cheia.');
-    if (room.players.some(p => p && p.name.toLowerCase() === name.toLowerCase())) return err('Apelido já usado nesta sala.');
-    const p = mkPlayer(name, ws); room.players[seat] = p; if (m.t === 'create') room.host = seat;
-    ws.ctx = { room, token: p.token };
-    ws.send(JSON.stringify({ t: 'joined', code: room.code, token: p.token }));
-    return broadcast(room);
-  }
-  if (m.t === 'resume') {
-    const room = rooms.get(String(m.code || '').toUpperCase());
-    const p = room && room.players.find(x => x && x.token === m.token);
-    if (!p) return ws.send(JSON.stringify({ t: 'resume_fail' }));
-    p.ws = ws; p.connected = true; ws.ctx = { room, token: p.token };
-    schedule(room); return broadcast(room);
-  }
-  const room = ws.ctx && ws.ctx.room; if (!room) return;
-  const seat = room.players.findIndex(p => p && p.token === ws.ctx.token); if (seat < 0) return;
-  const me = room.players[seat], myTurn = room.phase === 'playing' && room.turn === seat;
-  let e;
-  switch (m.t) {
-    case 'ready': if (room.phase === 'lobby') me.ready = !me.ready; break;
-    case 'dir': if (seat === room.host && room.phase === 'lobby') room.dir = m.dir === 1 ? 1 : -1; break;
-    case 'leave':
-      if (room.phase === 'lobby') { room.players[seat] = null; ws.ctx = null; if (seat === room.host) { const n = room.players.findIndex(Boolean); if (n >= 0) room.host = n; } ws.send(JSON.stringify({ t: 'resume_fail' })); }
-      break;
-    case 'start': {
-      if (seat !== room.host) return err('Somente o anfitrião inicia.');
-      if (!['lobby', 'roundEnd'].includes(room.phase)) return;
-      if (room.players.filter(Boolean).length < 2) return err('Precisa de pelo menos 2 jogadores.');
-      if (room.players.some(p => p && !p.connected)) return err('Há jogador desconectado.');
-      if (room.phase === 'lobby' && room.players.some((p, i) => p && i !== room.host && !p.ready)) return err('Nem todos estão prontos.');
-      startRound(room); schedule(room); break;
-    }
-    case 'draw': if (!myTurn || room.tphase !== 'draw') return err('Não é a sua vez de comprar.'); e = drawCard(room, seat, m.from === 'discard' ? 'discard' : 'deck'); break;
-    case 'discard': if (!myTurn || room.tphase !== 'discard') return err('Compre uma carta antes de descartar.'); e = discardCard(room, seat, m.id); break;
-    case 'bate': if (!myTurn || room.tphase !== 'discard') return err('Você só pode bater na sua vez, depois de comprar.'); e = bate(room, seat, m.id); break;
-    case 'chat': { const t = String(m.text || '').slice(0, 200).trim(); if (t) { room.chat.push({ n: me.name, t, ts: Date.now() }); if (room.chat.length > 100) room.chat.shift(); } break; }
-  }
-  if (e) return err(e);
-  broadcast(room);
+function render(){
+  const mine=!!S&&S.phase==='playing'&&S.turn===S.you;
+  document.body.classList.toggle('my-turn',mine);
+  if(mine&&!prevTurn&&navigator.vibrate)navigator.vibrate(200);
+  prevTurn=mine;
+  if(!S){show('home');return}
+  if(S.phase==='lobby'){show('lobby');lobby()}else{show('table');table()}
 }
+function lobby(){
+  $('#lcode').textContent=S.code;
+  const box=$('#seats');box.replaceChildren();
+  S.players.forEach((p,i)=>{const d=el('div','seat'+(p?'':' empty'));
+    if(!p)d.textContent='Lugar livre';
+    else{const n=el('b','',p.name+(i===S.host?' 👑':'')+(i===S.you?' (você)':''));const dot=el('span','dot'+(p.connected?'':' off'));
+      d.append(dot,n,el('div','tag'+(p.ready||i===S.host?' ok':''),i===S.host?'anfitrião':p.ready?'pronto':'aguardando'))}
+    box.append(d)});
+  const host=S.you===S.host,n=S.players.filter(Boolean).length;
+  $('#dirRow').style.display=host?'flex':'none';
+  $('#dCCW').className=S.dir===-1?'pri':'';$('#dCW').className=S.dir===1?'pri':'';
+  $('#bReady').style.display=host?'none':'block';$('#bReady').textContent=S.players[S.you].ready?'AINDA NÃO ESTOU PRONTO':'ESTOU PRONTO';
+  $('#bStart').style.display=host?'block':'none';
+  $('#bStart').disabled=n<2||S.players.some((p,i)=>p&&i!==S.host&&!p.ready);
+  $('#bStart').textContent=n<2?`AGUARDANDO JOGADORES (${n}/4)`:`INICIAR COM ${n} JOGADORES`;
+  $('#lhint').textContent=n<4?'Dá para começar com 2, 3 ou 4 jogadores. Quem ainda não estiver pronto não começa.':'';
+  chat();
+}
+function layout(){ // posição de cada adversário na mesa, na ordem em que jogam
+  const act=[];S.players.forEach((p,j)=>{if(p&&j!==S.you)act.push(j)});
+  act.sort((a,b)=>(((a-S.you)*S.dir+8)%4)-(((b-S.you)*S.dir+8)%4));
+  let P=act.length===1?['T']:act.length===2?['L','R']:['L','T','R'];
+  if(S.dir===-1)P=P.slice().reverse();
+  const m={};act.forEach((j,i)=>m[j]=P[i]);return m}
+function opp(j){
+  const p=S.players[j],d=el('div');const nm=el('div','nm');nm.append(el('span','dot'+(p.connected?'':' off')),document.createTextNode(p.name));
+  const b=el('div','backs');for(let k=0;k<Math.min(p.count,12);k++)b.append(el('div','back'));
+  d.append(nm,b,el('div','tag',p.count+' cartas'));return d.childNodes}
+function table(){
+  ['T','L','R'].forEach(k=>{const o=$('#o'+k);o.replaceChildren();o.classList.remove('turn')});
+  const lay=layout();S.players.forEach((p,j)=>{if(!p||j===S.you)return;const o=$('#o'+lay[j]);o.append(...opp(j));if(S.phase==='playing'&&S.turn===j)o.classList.add('turn')});
+  const mine=S.phase==='playing'&&S.turn===S.you;
+  $('#info').textContent=`Rodada ${S.round} · ${S.dir===1?'horário':'anti-horário'}`;
+  $('#dk').textContent=S.deck+' no monte';$('#dc').textContent=S.dcount+' no descarte';
+  const top=$('#top');top.replaceChildren();if(S.top)top.append(cardEl(S.top,'ro'));
+  const vb=$('#vira');vb.replaceChildren();if(S.vira)vb.append(cardEl(S.vira,'ro'));
+  $('#viraLbl').textContent=S.wild?'Curinga: '+RK(S.wild)+' ★':'';
+  $('#bDeck').disabled=!(mine&&S.tphase==='draw');$('#bDisc').disabled=!(mine&&S.tphase==='draw'&&S.top);
+  $('#log').textContent=S.log.slice(-3).join('\n');$('#log').style.whiteSpace='pre-line';
+  // ordem local da mão
+  const ids=S.hand.map(c=>c.id);const old=order.filter(i=>ids.includes(i));
+  const add=ids.filter(i=>!old.includes(i));if(add.length&&old.length)newId=add[0];order=[...old,...add];
+  if(sel!==null&&!ids.includes(sel))sel=null;
+  const h=$('#hand');h.replaceChildren();
+  order.forEach(id=>{const c=S.hand.find(x=>x.id===id);
+    const d=cardEl(c,(sel===id?'sel ':'')+(newId===id&&mine?'new ':'')+(mine?'':'ro'));
+    d.onclick=()=>{if(!mine)return;sel=sel===id?null:id;table()};h.append(d)});
+  const canDrop=mine&&S.tphase==='discard'&&sel!==null;
+  $('#bDrop').disabled=!canDrop;$('#bBate').disabled=!(canDrop&&S.canBate.includes(sel));
+  $('#status').textContent=S.phase!=='playing'?'':mine?(S.tphase==='draw'?'Compre uma carta do monte ou do descarte.':S.canBate.length?'Você pode bater! Selecione a carta a descartar e toque em BATER!':'Selecione uma carta e descarte.'):`Vez de ${S.players[S.turn].name}…`;
+  result();chat();score();
+}
+function result(){
+  const o=$('#oRes');o.classList.toggle('on',S.phase==='roundEnd');if(S.phase!=='roundEnd')return;
+  const r=S.result,box=$('#res');box.replaceChildren();
+  box.append(el('h2','',r.winner===S.you?'🏆 Você bateu!':`🏆 ${S.players[r.winner].name} bateu!`));
+  S.players.forEach((p,j)=>{if(!p)return;const w=el('div');w.append(el('b','',p.name+(j===r.winner?' · venceu':'')+`  (${r.delta[j]>0?'+':''}${r.delta[j]} pts)`));
+    const m=el('div','mini');(j===r.winner?r.melds.flat():r.hands[j]).forEach(c=>m.append(cardEl(c)));w.append(m);box.append(w)});
+  const host=S.you===S.host;
+  const b=el('button','pri',host?'PRÓXIMA RODADA':'Aguardando o anfitrião…');b.disabled=!host;b.onclick=()=>send({t:'start'});
+  const s=el('button','',"Ver placar");s.onclick=()=>$('#oScore').classList.add('on');
+  box.append(b,s);
+}
+function score(){
+  const best=Math.max(...S.players.filter(Boolean).map(p=>p.wins)),box=$('#score');box.replaceChildren();
+  const t=el('table'),hd=el('tr');['Jogador','Vitórias','Pontos'].forEach(x=>hd.append(el('th','',x)));t.append(hd);
+  S.players.filter(Boolean).forEach(p=>{const r=el('tr');r.append(el('td','',(p.wins===best&&best>0?'👑 ':'')+p.name),el('td','',p.wins),el('td','',p.points));t.append(r)});
+  box.append(t,el('h3','', 'Histórico'));
+  if(!S.history.length)box.append(el('p','tag','Nenhuma rodada concluída.'));
+  S.history.slice().reverse().forEach(h=>box.append(el('div','tag',`Rodada ${h.round}: ${h.winner}`)));
+}
+function chat(){
+  const m=$('#msgs');m.replaceChildren();
+  S.chat.forEach(c=>{const d=el('div');d.append(el('b','',c.n+': '),document.createTextNode(c.t));m.append(d)});m.scrollTop=1e9;
+}
+['Boa jogada! 👏','Rápido! ⏰','Quase lá 😅','Bati! 🎉','😂','😎','🔥','👍'].forEach(t=>{const b=el('button','',t);b.onclick=()=>send({t:'chat',text:t});$('#quick').append(b)});
 
-/* ---------- HTTP + WebSocket ---------- */
-const server = http.createServer((req, res) => {
-  const f = req.url.split('?')[0] === '/' ? 'index.html' : null;
-  if (!f) { res.writeHead(404); return res.end('Not found'); }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  fs.createReadStream(path.join(__dirname, 'public', f)).pipe(res);
-});
-const wss = new WebSocketServer({ server, maxPayload: 4096 });
-wss.on('connection', ws => {
-  ws.on('message', d => { try { handle(ws, JSON.parse(d)); } catch (_) { /* ignora mensagem malformada */ } });
-  ws.on('close', () => {
-    const c = ws.ctx; if (!c) return;
-    const p = c.room.players.find(x => x && x.token === c.token);
-    if (p && p.ws === ws) { p.connected = false; p.ws = null; broadcast(c.room); schedule(c.room); }
-  });
-});
-// limpa salas vazias/abandonadas
-setInterval(() => { for (const [k, r] of rooms) if (r.players.every(p => !p || !p.connected)) { clearTimeout(r.timer); rooms.delete(k); } }, 3600e3);
-server.listen(process.env.PORT || 3000, () => console.log('CACHETA ONLINE em http://localhost:' + (process.env.PORT || 3000)));
+$('#bCreate').onclick=()=>send({t:'create',name:$('#name').value});
+$('#bJoin').onclick=()=>send({t:'join',name:$('#name').value,code:$('#code').value});
+$('#bCopy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(S.code);toast('Código copiado')};
+$('#bReady').onclick=()=>send({t:'ready'});$('#bStart').onclick=()=>{const n=S.players.filter(Boolean).length;if(n<4&&!confirm(`Iniciar com ${n} jogadores? Ninguém mais poderá entrar depois.`))return;send({t:'start'})};$('#bLeave').onclick=()=>send({t:'leave'});
+$('#dCCW').onclick=()=>send({t:'dir',dir:-1});$('#dCW').onclick=()=>send({t:'dir',dir:1});
+$('#bDeck').onclick=()=>send({t:'draw',from:'deck'});$('#bDisc').onclick=()=>send({t:'draw',from:'discard'});
+$('#bDrop').onclick=()=>{send({t:'discard',id:sel});sel=null;newId=null};
+$('#bBate').onclick=()=>{send({t:'bate',id:sel});sel=null};
+$('#bSort').onclick=()=>{const m=S.hand.slice();const bySuit=order.join()===m.slice().sort((a,b)=>a.s-b.s||a.r-b.r).map(c=>c.id).join();
+  order=m.sort(bySuit?(a,b)=>a.r-b.r||a.s-b.s:(a,b)=>a.s-b.s||a.r-b.r).map(c=>c.id);table()};
+$('#bScore').onclick=()=>$('#oScore').classList.add('on');$('#xScore').onclick=()=>$('#oScore').classList.remove('on');
+$('#bChat').onclick=()=>{$('#oChat').classList.add('on');chat()};$('#xChat').onclick=()=>$('#oChat').classList.remove('on');
+const sendChat=()=>{const v=$('#ci').value.trim();if(v){send({t:'chat',text:v});$('#ci').value=''}};
+$('#cs').onclick=sendChat;$('#ci').onkeydown=e=>{if(e.key==='Enter')sendChat()};
+connect();
+</script>
+</body>
+</html>
