@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -128,7 +128,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1p
 <script>
 const $=s=>document.querySelector(s);
 const RK=r=>({1:'A',11:'J',12:'Q',13:'K'}[r]||r), SU=['♠','♥','♦','♣'];
-let ws,S=null,order=[],sel=null,newId=null,saved=JSON.parse(localStorage.getItem('cacheta')||'null'),prevTurn=false;
+let ws,S=null,order=[],sel=null,newId=null,saved=JSON.parse(sessionStorage.getItem('cacheta')||'null'),prevTurn=false;
 const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.k);toast.k=setTimeout(()=>t.style.display='none',2500)}
@@ -138,10 +138,10 @@ function connect(){
   ws.onopen=()=>{$('#conn').hidden=true;if(saved)send({t:'resume',code:saved.code,token:saved.token})};
   ws.onclose=()=>{$('#conn').hidden=false;setTimeout(connect,1500)};
   ws.onmessage=e=>{const m=JSON.parse(e.data);
-    if(m.t==='joined'){saved={code:m.code,token:m.token};localStorage.setItem('cacheta',JSON.stringify(saved))}
+    if(m.t==='joined'){saved={code:m.code,token:m.token};sessionStorage.setItem('cacheta',JSON.stringify(saved))}
     else if(m.t==='state'){S=m.s;render()}
     else if(m.t==='err')toast(m.m)
-    else if(m.t==='resume_fail'){saved=null;localStorage.removeItem('cacheta');S=null;render()}};
+    else if(m.t==='resume_fail'){saved=null;sessionStorage.removeItem('cacheta');S=null;render()}};
 }
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
 function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
