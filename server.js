@@ -12,6 +12,8 @@ const CFG = {
   winPoints: 10,    // pontos do vencedor da rodada
   lossPenalty: 0,   // pontos descontados de quem perdeu
   defaultDir: -1,   // -1 anti-horário, 1 horário
+  wild: true,       // usa carta curinga
+  wildOffset: 1,    // curinga = carta virada + 1 (K -> A). Use 0 para o mesmo valor da virada
   seats: 4,
   autoPlayMs: 15000 // jogada automática se quem está na vez está desconectado
 };
@@ -31,31 +33,37 @@ function newDeck() {
   return shuffle(d);
 }
 const seq = a => a.every((v, i) => i === 0 || v === a[i - 1] + 1);
-function isMeld(c) {
+const isWild = (c, wr) => CFG.wild && wr != null && c.r === wr;
+// Jogo válido: trinca (mesmo valor, naipes diferentes) ou sequência (mesmo naipe).
+// Curingas substituem qualquer carta, mas cada jogo precisa de ao menos 1 carta natural.
+function isMeld(c, wr) {
   if (c.length < 3) return false;
-  if (c.every(x => x.r === c[0].r)) return new Set(c.map(x => x.s)).size === c.length; // trinca: naipes diferentes
-  if (!c.every(x => x.s === c[0].s)) return false;                                      // sequência: mesmo naipe
-  const r = c.map(x => x.r).sort((a, b) => a - b);
-  return seq(r) || seq(r.map(v => v === 1 ? 14 : v).sort((a, b) => a - b));           // Ás vale 1 ou depois do K
+  const nat = c.filter(x => !isWild(x, wr));
+  if (!nat.length) return false;
+  if (nat.every(x => x.r === nat[0].r) && new Set(nat.map(x => x.s)).size === nat.length) return true; // trinca
+  if (!nat.every(x => x.s === nat[0].s)) return false;                                                // sequência
+  const run = ranks => { const r = ranks.slice().sort((a, b) => a - b);
+    return new Set(r).size === r.length && r[r.length - 1] - r[0] + 1 <= c.length; };
+  return run(nat.map(x => x.r)) || run(nat.map(x => x.r === 1 ? 14 : x.r)); // Ás vale 1 ou depois do K
 }
 function combos(a, k, s = 0, cur = [], out = []) {
   if (cur.length === k) { out.push(cur.slice()); return out; }
   for (let i = s; i < a.length; i++) { cur.push(a[i]); combos(a, k, i + 1, cur, out); cur.pop(); }
   return out;
 }
-function partition(cs) {
+function partition(cs, wr) {
   if (!cs.length) return [];
   const [f, ...rest] = cs;
   for (const cb of combos(rest, CFG.meldSize - 1)) {
     const m = [f, ...cb];
-    if (isMeld(m)) { const p = partition(rest.filter(x => !cb.includes(x))); if (p) return [m, ...p]; }
+    if (isMeld(m, wr)) { const p = partition(rest.filter(x => !cb.includes(x)), wr); if (p) return [m, ...p]; }
   }
   return null;
 }
 // Com handSize+1 cartas: quais descartes permitem bater?
-function canBate(hand) {
+function canBate(hand, wr) {
   if (hand.length !== CFG.handSize + 1) return [];
-  return hand.filter(c => partition(hand.filter(x => x !== c))).map(c => c.id);
+  return hand.filter(c => partition(hand.filter(x => x !== c), wr)).map(c => c.id);
 }
 
 /* ---------- Salas ---------- */
@@ -68,7 +76,7 @@ function newCode() {
 function mkRoom() {
   const code = newCode();
   const room = { code, phase: 'lobby', players: Array(CFG.seats).fill(null), host: 0, deck: [], discard: [], turn: 0, tphase: 'draw',
-    dir: CFG.defaultDir, round: 0, log: [], chat: [], result: null, history: [], timer: null };
+    dir: CFG.defaultDir, round: 0, vira: null, wildRank: null, log: [], chat: [], result: null, history: [], timer: null };
   rooms.set(code, room); insRoom.run(code, Date.now());
   return room;
 }
@@ -83,7 +91,8 @@ function view(room, i) {
     deck: room.deck.length, top: room.discard.at(-1) || null, dcount: room.discard.length,
     players: room.players.map(p => p && { name: p.name, connected: p.connected, ready: p.ready, count: p.hand.length, wins: p.wins, points: p.points }),
     hand: me.hand, // cada jogador recebe somente a própria mão
-    canBate: room.phase === 'playing' && room.turn === i && room.tphase === 'discard' ? canBate(me.hand) : [],
+    canBate: room.phase === 'playing' && room.turn === i && room.tphase === 'discard' ? canBate(me.hand, room.wildRank) : [],
+    vira: room.vira, wild: room.wildRank,
     log: room.log.slice(-8), chat: room.chat.slice(-40), history: room.history.slice(-10),
     result: room.phase === 'roundEnd' ? room.result : null
   };
@@ -96,6 +105,8 @@ function startRound(room) {
   room.round++; room.phase = 'playing'; room.result = null;
   room.deck = newDeck(); room.discard = [];
   room.players.forEach(p => { p.hand = room.deck.splice(0, CFG.handSize); p.ready = true; });
+  room.vira = CFG.wild ? room.deck.pop() : null; // carta virada: define o curinga
+  room.wildRank = room.vira ? (room.vira.r - 1 + CFG.wildOffset) % 13 + 1 : null;
   room.discard.push(room.deck.pop());
   room.turn = (room.round - 1) % CFG.seats; room.tphase = 'draw';
   log(room, `Rodada ${room.round} iniciada. Vez de ${room.players[room.turn].name}.`);
@@ -125,10 +136,10 @@ function discardCard(room, i, id) {
 }
 function bate(room, i, id) {
   const p = room.players[i];
-  if (!canBate(p.hand).includes(id)) return 'Você ainda não tem os jogos necessários.';
+  if (!canBate(p.hand, room.wildRank).includes(id)) return 'Você ainda não tem os jogos necessários.';
   const k = p.hand.findIndex(c => c.id === id);
   const out = p.hand.splice(k, 1)[0];
-  const melds = partition(p.hand);
+  const melds = partition(p.hand, room.wildRank);
   room.phase = 'roundEnd'; clearTimeout(room.timer);
   p.wins++; p.points += CFG.winPoints;
   room.players.forEach((q, j) => { if (j !== i) q.points -= CFG.lossPenalty; });
@@ -146,7 +157,7 @@ function schedule(room) {
     const q = room.players[room.turn];
     if (room.phase !== 'playing' || q.connected) return;
     if (room.tphase === 'draw') drawCard(room, room.turn, 'deck');
-    const win = canBate(q.hand);
+    const win = canBate(q.hand, room.wildRank);
     if (win.length) bate(room, room.turn, win[0]); else discardCard(room, room.turn, q.hand.at(-1).id);
     broadcast(room); schedule(room);
   }, CFG.autoPlayMs);
