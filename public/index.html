@@ -151,7 +151,8 @@ function connect(){
     else if(m.t==='resume_fail'){saved=null;sessionStorage.removeItem('cacheta');S=null;render()}};
 }
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
-function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+(S&&S.wild&&c.r===S.wild?'wild ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
+const isWildC=c=>!!(S&&S.wild&&c.r===S.wild.r&&(S.wild.any||((c.s===1||c.s===2)?'red':'black')===S.wild.color));
+function cardEl(c,cls=''){const d=el('div','card '+(c.s===1||c.s===2?'red ':'')+(isWildC(c)?'wild ':'')+cls);d.append(el('span','',RK(c.r)),el('span','s',SU[c.s]),el('span','',RK(c.r)));return d}
 
 function render(){
   const mine=!!S&&S.phase==='playing'&&S.turn===S.you;
@@ -197,7 +198,7 @@ function table(){
   $('#dk').textContent=S.deck+' no monte';$('#dc').textContent=S.dcount+' no descarte';
   const top=$('#top');top.replaceChildren();if(S.top)top.append(cardEl(S.top,'ro'));
   const vb=$('#vira');vb.replaceChildren();if(S.vira)vb.append(cardEl(S.vira,'ro'));
-  $('#viraLbl').textContent=S.wild?'Curinga: '+RK(S.wild)+' ★':'';
+  $('#viraLbl').textContent=S.wild?'Curinga: '+RK(S.wild.r)+(S.wild.any?'':S.wild.color==='red'?' vermelho ♥♦':' preto ♠♣')+' ★':'';
   $('#bDeck').disabled=!(mine&&S.tphase==='draw');$('#bDisc').disabled=!(mine&&S.tphase==='draw'&&S.top);
   $('#log').textContent=S.log.slice(-3).join('\n');$('#log').style.whiteSpace='pre-line';
   // ordem local da mão
